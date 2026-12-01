@@ -72,6 +72,9 @@ function createRoonCore({ modules, log, statePath, host, version = '1.0', publis
       const n = norm(name);
       return [...zones.values()].find(z => norm(z.display_name) === n) || [...zones.values()].find(z => (z.outputs || []).some(o => norm(o.display_name) === n)) || null;
     },
+    zoneByOutputId: id => [...zones.values()].find(z => (z.outputs || []).some(o => o.output_id === id)) || null,
+    // every output Roon has, with the zone it currently belongs to
+    outputs: () => [...zones.values()].flatMap(z => (z.outputs || []).map(o => ({ ...o, zone_id: z.zone_id, zone_name: z.display_name, zone_size: (z.outputs || []).length }))),
     start() {
       api = new RoonApi({ extension_id: 'com.mms-emulator.roon', display_name: 'MMS Emulator', display_version: version, publisher, email, website,
         get_persisted_state: readState, set_persisted_state: writeState, core_paired: paired, core_unpaired: unpaired });
@@ -84,6 +87,13 @@ function createRoonCore({ modules, log, statePath, host, version = '1.0', publis
     seek: (zoneId, how, seconds) => call('RoonApiTransport', 'seek', zoneId, how, seconds),
     settings: (zoneId, s) => call('RoonApiTransport', 'change_settings', zoneId, s),
     playFromHere: (zoneId, queueItemId) => new Promise((resolve, reject) => svc('RoonApiTransport').play_from_here(zoneId, queueItemId, (msg, body) => (msg && msg.name !== 'Success' ? reject(failure(msg.name)) : resolve(body)))),
+    // multiroom: the first output's zone (and its queue) is kept when outputs are grouped
+    groupOutputs: ids => call('RoonApiTransport', 'group_outputs', ids),
+    ungroupOutputs: ids => call('RoonApiTransport', 'ungroup_outputs', ids),
+    transferZone: (fromId, toId) => call('RoonApiTransport', 'transfer_zone', fromId, toId),
+    // volume and mute are per output, never per zone (a grouped zone has no master volume)
+    changeVolume: (outputId, how, value) => call('RoonApiTransport', 'change_volume', outputId, how, value),
+    mute: (outputId, how) => call('RoonApiTransport', 'mute', outputId, how),
     browse: opts => call('RoonApiBrowse', 'browse', opts),
     load: opts => call('RoonApiBrowse', 'load', opts),
     image: (key, opts) => new Promise((resolve, reject) => svc('RoonApiImage').get_image(key, opts, (err, type, body) => (err ? reject(failure(err)) : resolve({ type, body })))),

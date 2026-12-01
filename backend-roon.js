@@ -23,10 +23,10 @@ const bucketOf = t => { const c = String(t || '').normalize('NFD').replace(/[^\p
 const placeholder = (title, text, l2) => ({ title, items: [{ l1: text, l2: l2 || '', play: () => {} }] });
 const line = (np, k, n) => ((np[`${k}_line`] || {})[`line${n}`]) || '';
 
-function createRoonBackend({ core, zoneName, name = 'MMS', log, sessionKey = name, skipWindowMs = SKIP_WINDOW_MS, title = 'Home Menu' }) {
+function createRoonBackend({ core, zoneName, name = 'MMS', log, sessionKey = name, skipWindowMs = SKIP_WINDOW_MS, title = 'Home Menu', multiroom = true }) {
   const player = new EventEmitter();
   const cur = {};                                                // last values emitted to the slot
-  let zone = null, skipRun = { dir: 0, n: 0, at: 0 };
+  let zone = null, anchor = null, skipRun = { dir: 0, n: 0, at: 0 };
   const L = m => log(`[roon ${name}] ${m}`);
   const zoneId = () => (zone ? zone.zone_id : undefined);
 
@@ -55,7 +55,20 @@ function createRoonBackend({ core, zoneName, name = 'MMS', log, sessionKey = nam
     } else if (cur.Title) Object.assign(patch, CLEARED);
     return patch;
   }
-  function refresh() { zone = core.ready() ? core.zoneByName(zoneName) : null; emit(patchOf(zone)); }
+  // The slot follows its zone by name, then remembers one of that zone's outputs (the anchor) and follows that: grouping renames
+  // a zone ("Kitchen + Living"), but the anchor output stays in it. Without an anchor in any zone it falls back to the name.
+  function refresh() {
+    zone = null;
+    if (core.ready()) {
+      zone = (anchor && core.zoneByOutputId && core.zoneByOutputId(anchor)) || core.zoneByName(zoneName);
+      if (zone && (!anchor || !(zone.outputs || []).some(o => o.output_id === anchor))) {
+        const outs = zone.outputs || [], n = String(zoneName).trim().toLowerCase();
+        const o = outs.find(x => String(x.display_name || '').trim().toLowerCase() === n) || outs[0];
+        anchor = o ? o.output_id || null : null;
+      }
+    }
+    emit(patchOf(zone));
+  }
   core.events.on('zones', refresh); core.events.on('paired', refresh); core.events.on('unpaired', refresh);
 
   // ---------------------------------------------------------------- playback
@@ -135,6 +148,42 @@ function createRoonBackend({ core, zoneName, name = 'MMS', log, sessionKey = nam
     } finally { await core.browse({ ...hier(h), pop_levels: 1 }); }
   }).catch(e => L(`play failed: ${e.message}`));
 
+  // ---------------------------------------------------------------- multiroom
+  // Home Menu > Rooms lists every Roon output. Select joins it to this slot's group or removes it (the anchor output cannot be
+  // removed: it is what the slot follows). Press and hold shows volume and mute for that output (always per output).
+  const volOf = o => (o.volume && o.volume.type !== 'incremental' && Number.isFinite(o.volume.value) ? o.volume : null);
+  function roomState(o) {
+    if (o.output_id === anchor) return 'This slot';
+    if (zone && o.zone_id === zone.zone_id) return 'Playing with this slot';
+    return o.zone_size > 1 ? `Grouped in ${o.zone_name}` : (o.zone_name && o.zone_name !== o.display_name ? o.zone_name : 'Not grouped');
+  }
+  async function toggleRoom(o) {
+    refresh(); if (!zone) return L('rooms: zone not available');
+    const mine = (zone.outputs || []).map(x => x.output_id);
+    if (o.output_id === anchor) return;
+    if (mine.includes(o.output_id)) { L(`rooms: leave ${o.display_name}`); await core.ungroupOutputs([o.output_id]); }
+    else { L(`rooms: join ${o.display_name}`); await core.groupOutputs([...mine, o.output_id]); }          // our outputs first: their queue is kept
+  }
+  const volumeNode = o => {
+    const v = volOf(o), step = (v && v.step) || 1, rows = [];
+    const doIt = (label, f) => ({ l1: label, play: () => f().catch(e => L(`${label} failed: ${e.message}`)) });
+    if (v) {
+      rows.push(doIt('Volume up', () => core.changeVolume(o.output_id, 'relative', step)), doIt('Volume down', () => core.changeVolume(o.output_id, 'relative', -step)));
+      rows[0].l2 = rows[1].l2 = `Now ${v.value}`;
+      rows.push(doIt(v.is_muted ? 'Unmute' : 'Mute', () => core.mute(o.output_id, v.is_muted ? 'unmute' : 'mute')));
+    } else rows.push({ l1: 'No volume control', l2: 'This output has fixed volume', play: () => {} });
+    return { title: o.display_name, items: rows };
+  };
+  const roomsMenu = () => ({
+    title: 'Rooms',
+    items: async () => {
+      refresh(); if (!core.ready()) return waiting();
+      const outs = core.outputs();
+      if (!outs.length) return [{ l1: 'No Roon outputs', play: () => {} }];
+      return outs.map(o => ({ l1: o.display_name, l2: roomState(o), play: () => toggleRoom(o).catch(e => L(`rooms: ${e.message}`)), context: () => volumeNode(o) }));
+    },
+  });
+
   // ---------------------------------------------------------------- search
   async function search(query) {
     const q = String(query || '').trim();
@@ -204,7 +253,7 @@ function createRoonBackend({ core, zoneName, name = 'MMS', log, sessionKey = nam
       // Search by letter (or anything else that resets this session) invalidates the keys read here, and the Menu keeps these rows while
       // you browse elsewhere and come back. So each row looks its key up again when it is used (same title, else same position).
       const fresh = (i, t) => async () => { const now = await rootRows(); const it = now.find(r => r.title === t) || now[i]; if (!it || !it.item_key) throw new Error(`Roon row "${t}" is gone`); return it.item_key; };
-      return [...notes, { l1: 'Search', open: searchMenu }, ...rows.map((i, n) => itemOf('browse', i, fresh(n, i.title)))];
+      return [...notes, { l1: 'Search', open: searchMenu }, ...(multiroom ? [{ l1: 'Rooms', l2: 'Group rooms, volume', open: roomsMenu }] : []), ...rows.map((i, n) => itemOf('browse', i, fresh(n, i.title)))];
     },
   });
   async function quickList() {

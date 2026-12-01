@@ -53,7 +53,7 @@ function server(roots) {
 
 function zone(over = {}) {
   return { zone_id: 'z1', display_name: 'Living Room', state: 'stopped', is_next_allowed: true, is_previous_allowed: true, is_seek_allowed: true,
-    settings: { shuffle: false, loop: 'disabled' }, outputs: [{ display_name: 'Living Room' }], ...over };
+    settings: { shuffle: false, loop: 'disabled' }, outputs: [{ output_id: 'o1', display_name: 'Living Room', volume: { type: 'number', value: 40, step: 2, is_muted: false } }], ...over };
 }
 
 function makeCore({ zones = [zone()], ready = true } = {}) {
@@ -68,6 +68,9 @@ function makeCore({ zones = [zone()], ready = true } = {}) {
     browse: async o => srv.browse(o), load: async o => srv.load(o),
     image: async (key, opts) => { calls.push(['image', key, opts]); return { type: 'image/jpeg', body: Buffer.from(key) }; },
     queue: async () => [{ queue_item_id: 7, image_key: 'q', three_line: { line1: 'Next Song', line2: 'Someone' } }],
+    zoneByOutputId: id => st.zones.find(z => z.outputs.some(o => o.output_id === id)) || null,
+    outputs: () => st.zones.flatMap(z => z.outputs.map(o => ({ ...o, zone_id: z.zone_id, zone_name: z.display_name, zone_size: z.outputs.length }))),
+    groupOutputs: rec('groupOutputs'), ungroupOutputs: rec('ungroupOutputs'), changeVolume: rec('changeVolume'), mute: rec('mute'),
     set(zs) { st.zones = zs; events.emit('zones', { changed: zs, removed: [] }); },
     pair(on) { st.ready = on; events.emit(on ? 'paired' : 'unpaired'); },
   };

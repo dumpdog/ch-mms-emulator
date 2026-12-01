@@ -16,7 +16,7 @@ const settle = (ms = 25) => new Promise(r => setTimeout(r, ms));          // men
 const titles = async (menu, n = 50) => (await menu.data(1, n)).map(r => r.L1);
 const playing = (over = {}) => zone({ state: 'playing', now_playing: { length: 200, seek_position: 10, image_key: 'img1',
   one_line: { line1: 'Come Together - The Beatles' }, three_line: { line1: 'Come Together', line2: 'The Beatles', line3: 'Abbey Road' } }, ...over });
-const mk = (core, extra = {}) => createRoonBackend({ core, zoneName: 'Living Room', name: 'Player B', log: () => {}, skipWindowMs: 400, ...extra });
+const mk = (core, extra = {}) => createRoonBackend({ core, zoneName: 'Living Room', name: 'Player B', log: () => {}, skipWindowMs: 400, multiroom: false, ...extra });
 
 test('roon: state follows the zone (now playing, seek ticks, settings, removal)', async () => {
   const core = makeCore({ zones: [playing({ settings: { shuffle: true, loop: 'loop_one' } })] });
@@ -162,7 +162,7 @@ function fakeBluos(over = {}) {
     art: async g => ({ type: 'image/x-bluos', body: Buffer.from(g) }), start: async () => {}, close() {}, ...over };
 }
 function hybrid(core, bluos) {
-  const roon = createRoonBackend({ core, zoneName: 'Living Room', name: 'Player B', log: () => {}, title: 'Roon' });
+  const roon = createRoonBackend({ core, zoneName: 'Living Room', name: 'Player B', log: () => {}, title: 'Roon', multiroom: false });
   return createBluosRoonBackend({ bluos, roon, zoneName: 'Living Room', name: 'Player B', log: () => {} });
 }
 
@@ -249,4 +249,26 @@ test('roon core: pairing, zone tracking, requests, queue, direct connect', async
 test('roon core: a missing node-roon-api package says what to do', t => {
   try { require.resolve('node-roon-api'); return t.skip('node-roon-api is installed here'); } catch { /* not installed: the case under test */ }
   assert.throws(() => createRoonCore({ log: () => {}, statePath: 'x' }), /run \.\/install\.sh/);
+});
+
+test('roon multiroom: Rooms menu groups, ungroups and sets volume per output', async () => {
+  const kitchen = zone({ zone_id: 'z2', display_name: 'Kitchen', outputs: [{ output_id: 'o2', display_name: 'Kitchen', volume: { type: 'number', value: 10, step: 1, is_muted: false } }] });
+  const core = makeCore({ zones: [zone(), kitchen] }); const be = mk(core, { multiroom: true }); await be.start();
+  const menu = await new Menu(await be.home()).init();
+  assert.deepStrictEqual(await titles(menu), ['Search', 'Rooms', 'Library', 'Playlists']);
+  assert.strictEqual(await menu.select(2), 'navigated');                                // Rooms
+  assert.deepStrictEqual(await titles(menu), ['Living Room', 'Kitchen']);
+  assert.deepStrictEqual((await menu.data(1, 5)).map(r => r.L2), ['This slot', 'Not grouped']);
+  await menu.select(2); await settle();                                                  // join Kitchen: our outputs first
+  assert.deepStrictEqual(core.calls.filter(c => c[0] === 'groupOutputs'), [['groupOutputs', ['o1', 'o2']]]);
+  await menu.select(1); await settle();                                                  // the slot's own (anchor) output is never removed
+  assert.strictEqual(core.calls.filter(c => c[0] === 'ungroupOutputs').length, 0);
+
+  // Roon now reports one grouped zone with a new name: the slot keeps following it through its anchor output
+  const grouped = zone({ display_name: 'Living Room + Kitchen', outputs: [zone().outputs[0], kitchen.outputs[0]] });
+  core.set([grouped]); assert.strictEqual(be.player.snapshot().PlayerState, 'stopped');
+  const rows = await (await be.home()).items();
+  assert.ok(rows.length);
+  core.calls.length = 0; await menu.select(2); await settle();                          // Kitchen is in the group now: leave it
+  assert.deepStrictEqual(core.calls.filter(c => c[0] === 'ungroupOutputs'), [['ungroupOutputs', ['o2']]]);
 });

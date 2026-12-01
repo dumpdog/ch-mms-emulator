@@ -20,6 +20,12 @@ Roon under **Settings > Extensions** as "MMS Emulator". You enable it there once
 - **Search.** Crestron Home has no text entry, so Home Menu > Search offers Artists / Albums / Tracks by letter. Crestron Custom (Smart Graphics)
   panels get free-text Find. Find needs the Crestron Custom branch; the letter search works on every panel.
 
+- **Multiroom.** Home Menu > **Rooms** lists every Roon output with its state (This slot / Playing with this slot / Grouped in ... / Not grouped).
+  Select an output to join it to this slot's group (our outputs go first, so the queue is kept) or to remove it again; press and hold shows
+  Volume up / Volume down / Mute for that output (volume is per output, a grouped zone has no master volume). The slot follows its zone through
+  one of its outputs (the anchor, the one matching the configured name), so grouping, which renames the zone, does not lose it. The anchor
+  output cannot be removed from its own slot. The menu rows show the state as of when Rooms was opened; re-enter it to refresh.
+
 A Roon zone is matched by name (the zone's name, or the name of one of its outputs), so a BluOS player that appears in Roon is simply a zone.
 
 ## Setting it up
@@ -61,6 +67,9 @@ sudo journalctl -u mms-emulator -f | grep -i roon        # expect: roon: paired 
 Things to try on the panel: browse Library > Artists > an artist > an album; play a track and an album; now-playing text, artwork and
 progress; pause, next, previous, seek, shuffle, repeat; the Up Next button; Search > Artists by letter (and Find on a Custom panel);
 and, on a BluOS + Roon slot, playing from BluOS and from Roon and watching the buttons follow.
+
+Multiroom is untested against a real Core: `group_outputs`, `ungroup_outputs`, `change_volume` and `mute` come from node-roon-api-transport's
+documentation and are exercised only against the mock. Check on first run that the output ids are accepted (rather than output objects).
 
 ## Rolling back
 
