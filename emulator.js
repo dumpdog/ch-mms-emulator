@@ -38,7 +38,9 @@ async function startEmulator(cfg) {
   if (!names) throw new Error(`unsupported model ${cfg.model}`);
   const hostname = cfg.hostname;
   const serverId = cfg.serverId || crypto.createHash('sha1').update(hostname).digest('hex').slice(0, 12).toUpperCase();
-  const description = `MMS-EMULATOR-${cfg.model} [v1.0, *01000000${serverId}]`;
+  // Crestron Home picks the MMS model by finding "MMS-<model>" (e.g. MMS-5A) in this description, so it must read like a real MMS.
+  // "MMS-EMULATOR-5A" does not contain "MMS-5A": the processor got the reply but never listed the device.
+  const description = `AUTONOMIC-MMS-${cfg.model} [v6.8.20260224.2 (Feb 25 2026), *01000000${serverId}]`;
   const licenseSerial = cfg.licenseSerial || crypto.createHash('sha1').update('lic' + hostname).digest('hex').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/, '$1-$2-$3-$4-$5');
 
   let master = null, cip = null, cipSock = null, retry = null, advertisedIp = cfg.advertiseIp || null;

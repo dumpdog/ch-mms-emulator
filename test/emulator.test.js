@@ -32,7 +32,7 @@ test('discover, add, register, config, browse, play', async t => {
   assert.strictEqual(reply.length, 394);
   assert.deepStrictEqual([...reply.subarray(0, 10)], [0x15, 0, 0, 0, 1, 0x84, 0, 0, 0, 0]);
   assert.strictEqual(reply.subarray(10).toString('latin1').split('\0')[0], 'test-mms');
-  assert.match(reply.subarray(266).toString('latin1').split('\0')[0], /^MMS-EMULATOR-5A \[v1\.0, \*01000000[0-9A-F]{12}\]$/);
+  assert.match(reply.subarray(266).toString('latin1').split('\0')[0], /^AUTONOMIC-MMS-5A \[v6\.8\.20260224\.2 \(Feb 25 2026\), \*01000000[0-9A-F]{12}\]$/);
 
   // ---- 2. mock processor CIP listener
   const serials = new Map();      // join -> [texts]
